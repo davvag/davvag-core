@@ -14,7 +14,11 @@ The plugin selects the current tenant's **DAVVAG Notifications** backend. The in
 
 Install the Notifications app, its schemas and Composer dependencies, then run its permissions installer. Sign in as sysadmin and open **Notifications → Setup** to generate/adopt private key files, save the public HTTPS deployment address, and approve SMTP hostnames. Configure the email provider, approved sender, published templates, and required review/consent evidence in Notifications. Private folder and tenant `global/config` write access are required. Web and CLI must select the same tenant and have access to the same private storage.
 
-Apps using this plugin do not create their own email encryption keys or SMTP settings. The notification worker remains paused until the operator enables dispatch. Configure its documented schedule explicitly:
+Apps using this plugin do not create their own email encryption keys or SMTP settings. Dispatch remains paused until the operator enables it. For email, use **Notifications → Setup → HTTP cron job for email**: generate a cron token and schedule a GET once a minute using the complete displayed **Service URL**. The URL contains `cronKey=YOUR_TOKEN&limit=20&maxSeconds=20`; no headers or body are required. Use HTTPS on hosted servers, a 90-second timeout, and keep this credential-bearing URL private. This endpoint relays Events email and processes the email queue together. Full setup examples are in the app's `docs/http-cron.md`.
+
+For mail-server settings and a test option, open **Notifications > Email SMTP**. Save the SMTP server, TLS/port, credentials and approved sender, approve an inbox you control, and use **Queue test email**. The GET cron sends eligible queued tests; **Refresh test result** shows the worker's sanitized SMTP outcome. Passwords remain masked, and tests respect dispatch pause, quotas and cooldowns. See the app's `docs/providers.md` for the full setup flow.
+
+The CLI worker remains an alternative, including for other notification channels:
 
 ```text
 php TENANT/apps/davvag-notifcation/bin/worker.php --limit=50 --max-seconds=45
@@ -91,7 +95,7 @@ An app can instead retain a transactional source outbox and relay later. `Seal($
 
 ## Events integration
 
-Events greetings and invitations save a sealed source snapshot with shared keys and retain their token/contact/published-revision checks. Its source transaction reserves limits atomically. The Events worker relays through `SOSSNotifications::QueueEmail`; only the Notifications worker submits email. Run both workers. The source job records `notificationId` and `relayed`; queue/review state is not a claim that email was delivered.
+Events greetings and invitations save a sealed source snapshot with shared keys and retain their token/contact/published-revision checks. Its source transaction reserves limits atomically. The HTTP email cron relays through `SOSSNotifications::QueueEmail` and runs the Notifications email worker in the same request, so no CLI email task is needed. Alternatively run both CLI workers. Drive, payment, and other non-email Events jobs still use the Events CLI worker. The source job records `notificationId` and `relayed`; queue/review state is not a claim that email was delivered.
 
 New Events email does not require `DAVVAG_EVENTS_KEY_FILE`, legacy SMTP files, or legacy email templates. Existing source jobs encrypted before this integration still require their original Events key to read; retain it for those jobs and any older Google Drive credentials. This update does not replace existing encrypted credentials or automatically resend historical/uncertain work. Existing Events jobs already marked running without relay ownership remain uncertain after lease expiry. Jobs claimed for relay can retry safely with the same durable notification identity.
 
