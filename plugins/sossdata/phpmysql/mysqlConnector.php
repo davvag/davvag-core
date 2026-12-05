@@ -6,6 +6,7 @@ class mysqlConnector
     private $con = null;
     private $retry=0;
     private $transactionNamespaces = null;
+    private $readyNamespaces = array();
     
     public function Close()
     {
@@ -819,6 +820,7 @@ class mysqlConnector
             $message = $this->con ? $this->con->error : "Unknown schema recovery error";
             throw new Exception("Auto-create failed for table '".$namespace."': ".$message);
         }
+        $this->readyNamespaces[$namespace] = true;
     }
 
     private function ensureNamespaceReady($namespace)
@@ -829,7 +831,9 @@ class mysqlConnector
             }
             return;
         }
-        if (!$this->tableExists($namespace)) {
+        // Existing legacy tables can also be missing schema or system columns.
+        // Synchronize once per connection before generating any CRUD statement.
+        if (empty($this->readyNamespaces[$namespace])) {
             $this->ensureTableReady($namespace);
         }
     }
