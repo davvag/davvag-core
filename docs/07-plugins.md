@@ -2,6 +2,8 @@
 
 DAVVAG supports global framework plugins and tenant-local plugins.
 
+For application email, use the global [SOSSNotifications queue plugin](16-service-email-queue.md): `require_once PLUGIN_PATH.'/notifications/notifications.php'`, then `SOSSNotifications::QueueEmail($producer, $reference)`. Providers and email key configuration are managed once by the tenant's DAVVAG Notifications app.
+
 ## Plugin Locations
 
 Global plugins:

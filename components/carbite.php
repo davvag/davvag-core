@@ -4,13 +4,20 @@ class CReq {
 	public function Params(){return $this->p;}
 	public function Query(){return $this->qP;}
 	public function Headers(){return $this->hP;}
-	public function Body($json=false){ 
-        $ts = fopen('php://temp', 'r+');
-        stream_copy_to_stream(fopen('php://input', 'r'), $ts);
-        rewind($ts);
-        $b = stream_get_contents($ts);
+	public function Body($json=false,$maxBytes=null){
+        $input=fopen('php://input','r');
+        try{$b=self::ReadBodyStream($input,$maxBytes);}finally{if(is_resource($input))fclose($input);}
 		return $json ? json_decode($b) : $b;
 	}
+    /** Optional per-service cap; existing callers retain the same unbounded default. */
+    public static function ReadBodyStream($stream,$maxBytes=null){
+        if(!is_resource($stream))throw new RuntimeException('Request body stream unavailable.');
+        if($maxBytes!==null&&(!is_int($maxBytes)||$maxBytes<1||$maxBytes>1048576))throw new InvalidArgumentException('Invalid request body limit.');
+        $body=$maxBytes===null?stream_get_contents($stream):stream_get_contents($stream,$maxBytes+1);
+        if($body===false)throw new RuntimeException('Request body could not be read.');
+        if($maxBytes!==null&&strlen($body)>$maxBytes)throw new LengthException('Request body exceeds service limit.');
+        return $body;
+    }
 	public function GetContentType(){return "";}
 
 	function __construct($params, $m, $p){

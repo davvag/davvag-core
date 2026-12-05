@@ -5426,3 +5426,5 @@ davvag-core/localhost/web_user.json
 /.tmp/
 davvag-core/localhost
 .vscode/launch.json
+
+/.notification-build/

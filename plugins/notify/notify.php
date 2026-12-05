@@ -1,10 +1,26 @@
 <?php
-    require_once "vendor/autoload.php";
+    require_once __DIR__."/vendor/autoload.php";
     //PHPMailer();
     class Notify{
       private static $emailconfig;
       private static $globals;
-      public static function sendEmailMessage($name,$email,$className,$data){
+      /** Queue mode: true means committed for processing, never sent/delivered. Debug is ignored. */
+      public static function sendEmailMessage($name,$email,$className,$data,$debug=0){
+          if(!is_string($className)||!preg_match('/^[A-Za-z0-9_-]+$/D',$className)||!is_string($email)||!filter_var($email,FILTER_VALIDATE_EMAIL)||preg_match('/[\r\n]/',(string)$name))return false;
+          $rollout=TENANT_RESOURCE_LOCATION.'/global/config/notification-rollout.json';
+          if(is_file($rollout)){
+              $mode=json_decode(file_get_contents($rollout),true);
+              if(!is_array($mode)||!in_array($mode['mode']??null,['legacy','queue'],true))return false;
+              if($mode['mode']==='queue'){
+                  try{
+                      $app=TENANT_RESOURCE_LOCATION.'/apps/davvag-notifcation/lib/bootstrap.php';
+                      if(!is_file($app))return false;
+                      require_once $app;
+                      require_once PLUGIN_PATH.'/sossdata/SOSSData.php';
+                      return \davvag_notification\Legacy::enqueue($name,$email,$className,$data);
+                  }catch(\Throwable $error){return false;}
+              }
+          }
           if(!isset(self::$emailconfig)){
               if(file_exists(TENANT_RESOURCE_LOCATION."/global/config/emailsmtp.conf")){
                 //echo "im in";
@@ -53,9 +69,17 @@
             $mail->IsHTML(true); 
             $mail->addAddress($email, $name);
             $mail->Body = $body;
-            return $mail->Send();
+            try{return $mail->Send();}catch(\Throwable $error){return false;}
           }
           return false;
+      }
+      /** Called before reset-token rotation in queue mode; unknown accounts use the same bounded policy. */
+      public static function allowSecurityRequest($email){
+          $file=TENANT_RESOURCE_LOCATION.'/global/config/notification-rollout.json';
+          if(!is_file($file))return true;$mode=json_decode(file_get_contents($file),true);
+          if(($mode['mode']??'')==='legacy')return true;
+          if(($mode['mode']??'')!=='queue')return false;
+          try{require_once TENANT_RESOURCE_LOCATION.'/apps/davvag-notifcation/lib/bootstrap.php';require_once PLUGIN_PATH.'/sossdata/SOSSData.php';return \davvag_notification\Legacy::protectResetProducer($email);}catch(\Throwable $e){return false;}
       }
     
       private static function getValue($prop,$text){

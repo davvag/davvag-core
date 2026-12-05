@@ -23,6 +23,7 @@ Start here, then read the topic file that matches your task.
 | [13-advanced-queries.md](13-advanced-queries.md) | Advanced `SOSSData::Query()` conditions, sorting, pagination, validation, and compatibility aliases. |
 | [14-sossdata-query-firewall.md](14-sossdata-query-firewall.md) | SOSSData injection defenses, validation limits, prepared raw-query parameters, and blocked-response behavior. |
 | [15-task-tracker.md](15-task-tracker.md) | Task Manager routes, task types, persistence, and work-log report contracts. |
+| [16-service-email-queue.md](16-service-email-queue.md) | Shared `SOSSNotifications::QueueEmail` plugin, trusted producers, transactions, keys, and Events email. |
 
 ## Existing Reference Docs
 

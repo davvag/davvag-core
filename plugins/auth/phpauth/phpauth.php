@@ -63,6 +63,8 @@ class phpauth implements iDavvagAuth{
     }
     public function SocialLogin ($app, $code,$create){throw new Exception("Not Implemented");}
     public function GetResetToken ($email){
+        // A denied queue-mode request must not rotate a code that is already queued.
+        if(method_exists('Notify','allowSecurityRequest')&&!Notify::allowSecurityRequest($email))return null;
         $result=SOSSData::Query("users","email:".$email,null,"asc",20,0,AUTH_DOMAIN,false);
         $user =$result->success?(count($result->result)>0?$result->result[0]:null):null;
         if(!empty($user)){
@@ -76,7 +78,9 @@ class phpauth implements iDavvagAuth{
             $NotiData->resetcode=$this->getResetCode($email);
             Notify::sendEmailMessage($user->name,$user->email,"auth-passwordresetcode",$NotiData);
         }else{
-            $this->error("User Not Found.");
+            $rollout=TENANT_RESOURCE_LOCATION.'/global/config/notification-rollout.json';
+            $mode=is_file($rollout)?json_decode(file_get_contents($rollout),true):[];
+            if(($mode['mode']??'legacy')!=='queue')$this->error("User Not Found.");
         }
     }
 

@@ -1,6 +1,7 @@
 <?php
 require_once(dirname(__FILE__) . "/schema.php");
 require_once(dirname(__FILE__) . "/../SOSSDataQueryFirewall.php");
+require_once __DIR__.'/SchemaIndexes.php';
 class mysqlConnector
 {
     private $con = null;
@@ -820,6 +821,7 @@ class mysqlConnector
             $message = $this->con ? $this->con->error : "Unknown schema recovery error";
             throw new Exception("Auto-create failed for table '".$namespace."': ".$message);
         }
+        SOSSMySQLSchemaIndexes::synchronize($this->con,$namespace,Schema::Get($namespace));
         $this->readyNamespaces[$namespace] = true;
     }
 
@@ -1044,7 +1046,7 @@ class mysqlConnector
                     if ($has && $this->decimalColumnNeedsAlter($value->dataType, $existingType, $decimalPoints)) {
                         $alter = true;
                     }
-                    if ($has && $value->dataType === 'object' && $this->objectColumnNeedsWiden($existingType, $value->annotations->maxLen ?? 0)) {
+                    if ($has && in_array($value->dataType, ['object','java.lang.String'], true) && $this->objectColumnNeedsWiden($existingType, $value->annotations->maxLen ?? 0)) {
                         $alter = true;
                     }
                     if (!$has) {
@@ -1166,7 +1168,8 @@ class mysqlConnector
                 break;
             case "java.lang.String":
                 if ($datalength == 0) {
-                    $strValue = "TEXT " . ($endCoding == null || $endCoding == "" ? "" : " CHARACTER SET '" . $endCoding . "' ") . " " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
+                    $textType = $datalength > 16777215 ? 'LONGTEXT' : ($datalength > 65535 ? 'MEDIUMTEXT' : 'TEXT');
+                    $strValue = $textType . " " . ($endCoding == null || $endCoding == "" ? "" : " CHARACTER SET '" . $endCoding . "' ") . " " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
                 } else if ($datalength < 3072) {
                     if ($endCoding == null || $endCoding == "") {
                         $strValue = "VARCHAR(" . ($datalength) . ") " . (($isNull) ? "" : "NOT") . " NULL";
@@ -1174,7 +1177,8 @@ class mysqlConnector
                         $strValue = "MEDIUMTEXT " . ($endCoding == null || $endCoding == "" ? "" : " CHARACTER SET '" . $endCoding . "' ") . " " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
                     }
                 } else {
-                    $strValue = "TEXT " . ($endCoding == null || $endCoding == "" ? "" : " CHARACTER SET '" . $endCoding . "' ") . " " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
+                    $textType = $datalength > 16777215 ? 'LONGTEXT' : ($datalength > 65535 ? 'MEDIUMTEXT' : 'TEXT');
+                    $strValue = $textType . " " . ($endCoding == null || $endCoding == "" ? "" : " CHARACTER SET '" . $endCoding . "' ") . " " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
                 }
                 break;
             case "java.util.Date":
