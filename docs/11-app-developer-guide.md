@@ -768,6 +768,8 @@ Important behavior in the MySQL adapter:
 - inserts and updates stamp system metadata;
 - deletes should be targeted, because the connector builds SQL from the object fields supplied.
 
+For concurrent writes, use `SOSSData::UpdateIf($namespace, $object, ['revision' => $expectedRevision])` and check `affectedRows`. Use `SOSSData::Transaction([$namespace, ...], $callback)` when several CRUD calls must commit together; check each reply and throw on failure. Declare `transactional: true` in the table schemas so the MySQL adapter creates InnoDB tables. Schema initialization happens before the transaction. See [Database Creation Behavior](05-database-schemas.md#database-creation-behavior) for the full contract and adapter limitations. Apps should not introduce stored procedures or their own table installers for these operations.
+
 ## System Columns
 
 The framework adds these system columns when using the MySQL adapter:

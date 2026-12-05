@@ -334,6 +334,12 @@ Security rules for raw queries:
 
 ## Database Creation Behavior
 
+Apps must not create tables or maintain a parallel SQL table installer. Declare tenant schema JSON and call SOSSData. For large `object` fields, `annotations.maxLen` chooses TEXT (up to 65,535 bytes), MEDIUMTEXT (up to 16,777,215), or LONGTEXT. Schema synchronization widens undersized text columns without shrinking larger existing columns.
+
+For transactional CRUD, declare `"transactional": true` at the schema root. The MySQL adapter creates new tables with InnoDB and utf8mb4. Use `SOSSData::Transaction([$namespace, ...], $callback)` to initialize the declared schemas before beginning a transaction. Existing transactional tables must already use InnoDB. Within the callback, check every CRUD reply and throw on failure so all writes roll back. Nested transactions, undeclared table namespaces, and schema recovery inside a transaction are rejected; DDL must finish before BEGIN because MySQL implicitly commits it.
+
+`SOSSData::UpdateIf($namespace, $object, ['revision' => $expectedRevision])` combines the object's primary key with schema-validated equality conditions and returns `affectedRows` on success. Increment the revision in the object. Zero affected rows means the expected record no longer matched; treat this as a conflict. These capabilities are currently implemented by `phpmysql`; unsupported adapters fail explicitly. Stored procedures are not needed for transactional CRUD.
+
 The `phpmysql` adapter and its `mysqlConnector` helper use the tenant schema file to keep storage in sync:
 
 1. Reads DB config from `DB_CONFIG_FILE`.

@@ -55,6 +55,13 @@ if (PHP_VERSION_ID < 80100) {
 checkSqlType($decimalColumnNeedsAlter->invoke($connector, "double", "decimal(10,0)", "8,2") === true, "rounded legacy double columns are marked for precision alteration");
 checkSqlType($decimalColumnNeedsAlter->invoke($connector, "double", "decimal(8,2)", "8,2") === false, "matching decimal columns are not altered repeatedly");
 
+foreach (array(0 => 'TEXT', 65535 => 'TEXT', 65536 => 'MEDIUMTEXT', 1000000 => 'MEDIUMTEXT', 16777216 => 'LONGTEXT') as $size => $expectedType) {
+    checkSqlType(strpos($convertSqlType->invoke($connector, 'object', $size, true, false, null, '', null), $expectedType . ' ') === 0, 'object maxLen chooses sufficient text capacity');
+}
+$widen = $reflection->getMethod('objectColumnNeedsWiden');
+checkSqlType($widen->invoke($connector, 'text', 1000000), 'undersized JSON columns are widened');
+checkSqlType(!$widen->invoke($connector, 'longtext', 1000000), 'existing larger JSON columns are preserved');
+
 if ($failures === 0) {
     echo "mysqlConnector SQL type tests passed." . PHP_EOL;
 }

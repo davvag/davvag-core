@@ -67,6 +67,42 @@ class SOSSData {
         return self::getDataSource($tenantId)->ExecuteRaw($className, $saveObj, $lastVersionId, $tenantId);
     }
 
+    /** Run checked CRUD calls on one adapter connection; throw on failure to roll back. */
+    public static function Transaction($namespaces, $callback, $tenantId = null) {
+        $tenantId = $tenantId ?? DATASTORE_DOMAIN;
+        if (!is_array($namespaces) || !$namespaces || !is_callable($callback)) {
+            throw new InvalidArgumentException('A transaction needs namespaces and a callback.');
+        }
+        foreach ($namespaces as $namespace) {
+            SOSSDataQueryFirewall::validateNamespace($namespace);
+            self::assertNamespaceAccess($namespace);
+        }
+        $adapter = self::getDataSource($tenantId);
+        if (!method_exists($adapter, 'Transaction')) {
+            throw new RuntimeException('The configured datastore does not support transactions.');
+        }
+        return $adapter->Transaction(array_values(array_unique($namespaces)), $callback, $tenantId);
+    }
+
+    /** Conditional update. Equality conditions are schema fields, never SQL fragments. */
+    public static function UpdateIf($className, $saveObj, $conditions, $tenantId = null) {
+        $tenantId = $tenantId ?? DATASTORE_DOMAIN;
+        try {
+            $className = SOSSDataQueryFirewall::validateNamespace($className);
+            self::assertNamespaceAccess($className);
+            if (!is_array($conditions) || !$conditions) {
+                throw new InvalidArgumentException('A conditional update needs equality conditions.');
+            }
+        } catch (Throwable $e) {
+            return SOSSDataQueryFirewall::blockedResult($e);
+        }
+        $adapter = self::getDataSource($tenantId);
+        if (!method_exists($adapter, 'UpdateIf')) {
+            throw new RuntimeException('The configured datastore does not support conditional updates.');
+        }
+        return $adapter->UpdateIf($className, $saveObj, $conditions, $tenantId);
+    }
+
     public static function Insert ($className, $saveObj, $tenantId = null){
         if ($tenantId == null)
             $tenantId = DATASTORE_DOMAIN;

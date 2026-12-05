@@ -19,6 +19,16 @@
         return $this->getCon($tenantId)->ExecuteRaw($className,$saveObj);
 
       }
+      public function Transaction($namespaces, $callback, $tenantId = null)
+      {
+        return $this->getCon($tenantId)->Transaction($namespaces, $callback);
+      }
+
+      public function UpdateIf($className, $saveObj, $conditions, $tenantId = null)
+      {
+        return $this->getCon($tenantId)->UpdateIf($className, $saveObj, $conditions);
+      }
+
       public function Insert($className, $saveObj, $tenantId = null)
       {
         return $this->getCon($tenantId)->Insert($className,$saveObj);

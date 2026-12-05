@@ -5,6 +5,7 @@ class mysqlConnector
 {
     private $con = null;
     private $retry=0;
+    private $transactionNamespaces = null;
     
     public function Close()
     {
@@ -565,6 +566,69 @@ class mysqlConnector
         
     }
 
+    public function Transaction($namespaces, $callback)
+    {
+        if ($this->transactionNamespaces !== null) {
+            throw new RuntimeException('Nested datastore transactions are not supported.');
+        }
+        // DDL must finish before BEGIN: MySQL schema changes implicitly commit.
+        foreach ($namespaces as $namespace) {
+            SOSSDataQueryFirewall::validateNamespace($namespace);
+            $schema = Schema::Get($namespace);
+            if (isset($schema->rawquery)) throw new RuntimeException('Transactions require table namespaces.');
+            $this->ensureTableReady($namespace);
+            $statement = $this->con->prepare('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+            $statement->bind_param('s', $namespace);
+            $statement->execute();
+            $engine = $statement->get_result()->fetch_assoc();
+            $statement->close();
+            if (!$engine || strcasecmp($engine['ENGINE'], 'InnoDB') !== 0) {
+                throw new RuntimeException('Datastore transactions require InnoDB tables.');
+            }
+        }
+        if (!$this->con->begin_transaction()) throw new RuntimeException('Unable to begin datastore transaction.');
+        $this->transactionNamespaces = array_fill_keys($namespaces, true);
+        try {
+            $result = $callback();
+            if (!$this->con->commit()) throw new RuntimeException('Unable to commit datastore transaction.');
+            return $result;
+        } catch (Throwable $e) {
+            $this->con->rollback();
+            throw $e;
+        } finally {
+            $this->transactionNamespaces = null;
+        }
+    }
+
+    public function UpdateIf($namespace, $data, $conditions)
+    {
+        try {
+            $namespace = SOSSDataQueryFirewall::validateNamespace($namespace);
+            $this->ensureNamespaceReady($namespace);
+            $schema = Schema::Get($namespace);
+            if (!is_object($data) || !is_array($conditions) || !$conditions) {
+                throw new InvalidArgumentException('A conditional update needs one object and equality conditions.');
+            }
+            $fields = array();
+            foreach ($schema->fields as $field) $fields[$field->fieldName] = $field;
+            $where = array();
+            foreach ($conditions as $name => $value) {
+                if (!isset($fields[$name]) || (!is_scalar($value) && $value !== null)) {
+                    throw new InvalidArgumentException('Invalid conditional update field or value.');
+                }
+                $where[] = $this->quoteIdentifier($name) . ($value === null ? ' IS NULL' : '=' . $this->getValue($fields[$name], $value));
+            }
+            $updates = $this->generateUpdateSQL($namespace, $schema, $data);
+            $sql = rtrim($updates[0]->sql, ";\r\n") . ' AND ' . implode(' AND ', $where);
+            if (!$this->con->query($sql)) return $this->result(false, null, $this->con->error);
+            $reply = $this->result(true, $updates[0]->data);
+            $reply->affectedRows = $this->con->affected_rows;
+            return $reply;
+        } catch (Throwable $e) {
+            return $this->result(false, null, $e->getMessage());
+        }
+    }
+
     public function Insert($namespace, $data)
     {
         if ($this->ConOK()) {
@@ -748,6 +812,9 @@ class mysqlConnector
 
     private function ensureTableReady($namespace)
     {
+        if ($this->transactionNamespaces !== null) {
+            throw new RuntimeException('Schema recovery is not allowed during a datastore transaction.');
+        }
         if (!$this->createTable($namespace)) {
             $message = $this->con ? $this->con->error : "Unknown schema recovery error";
             throw new Exception("Auto-create failed for table '".$namespace."': ".$message);
@@ -756,6 +823,12 @@ class mysqlConnector
 
     private function ensureNamespaceReady($namespace)
     {
+        if ($this->transactionNamespaces !== null) {
+            if (!isset($this->transactionNamespaces[$namespace])) {
+                throw new RuntimeException('Namespace was not declared for this datastore transaction.');
+            }
+            return;
+        }
         if (!$this->tableExists($namespace)) {
             $this->ensureTableReady($namespace);
         }
@@ -967,6 +1040,9 @@ class mysqlConnector
                     if ($has && $this->decimalColumnNeedsAlter($value->dataType, $existingType, $decimalPoints)) {
                         $alter = true;
                     }
+                    if ($has && $value->dataType === 'object' && $this->objectColumnNeedsWiden($existingType, $value->annotations->maxLen ?? 0)) {
+                        $alter = true;
+                    }
                     if (!$has) {
                         $sql .= "ADD `" . $value->fieldName . "` " . $this->convertSQLtype(
                             $value->dataType,
@@ -1019,7 +1095,9 @@ class mysqlConnector
                 }
             }
             //$sql=rtrim($sql,",\n");
-            $sql .= rtrim($primary, ",") . "));";
+            $sql .= rtrim($primary, ",") . "))";
+            if (!empty($tableSchema->transactional)) $sql .= " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+            $sql .= ";";
         }
         if ($sql != "") {
             if ($this->con->query($sql) === TRUE) {
@@ -1101,11 +1179,21 @@ class mysqlConnector
             case "boolean":
                 $strValue = "VARCHAR(5) " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
                 break;
+            case "object":
+                $textType = $datalength > 16777215 ? "LONGTEXT" : ($datalength > 65535 ? "MEDIUMTEXT" : "TEXT");
+                $strValue = $textType . " " . (($isNull) ? "" : "NOT") . " NULL " . (isset($default) ? "DEFAULT '$default' " : "");
+                break;
             default:
                 $strValue = "TEXT " . (($isNull) ? "" : "NOT") . " NULL ".(isset($default)?"DEFAULT '$default' ":"");
                 break;
         }
         return $strValue;
+    }
+
+    private function objectColumnNeedsWiden($existingType, $maxLen)
+    {
+        $capacities = array('tinytext' => 255, 'text' => 65535, 'mediumtext' => 16777215, 'longtext' => 4294967295);
+        return isset($capacities[$existingType]) && $maxLen > $capacities[$existingType];
     }
 
     private function normalizeDecimalPoints($decimalPoints)
