@@ -978,7 +978,7 @@ class ApiService {
 
 ## Calling Saved AI Agents
 
-Use `ai-agent-creator` as the shared agent runtime for app-specific AI behavior. Do not copy provider calls, session storage, or skill execution into each app service.
+Use the tenant-local `AIAgent` plugin as the shared agent runtime for app-specific AI behavior. The `ai-agent-creator` app is its configuration UI and compatibility HTTP adapter. Do not copy provider calls, session storage, or skill execution into each app service.
 
 Preferred server-side pattern:
 
@@ -986,14 +986,11 @@ Preferred server-side pattern:
 <?php
 namespace my_new_app;
 
-require_once(TENANT_RESOURCE_LOCATION . "/apps/ai-agent-creator/services/creator-api/service.php");
+require_once(PLUGIN_PATH_LOCAL . "/AIAgent/AIAgent.php");
 
 class ApiService {
     private function askSavedAgent($agentCode, $message, $profileId, $conversationKey, $context = array(), $payload = array()) {
-        $creator = new \ai_agent_creator\CreatorService();
-        return $creator->interactWithAgent(array(
-            "agentCode" => $agentCode,
-            "message" => $message,
+        return \AIAgent::Interact($agentCode, $message, array(
             "appCode" => "my-new-app",
             "appName" => "My New App",
             "profile" => array(
@@ -1048,15 +1045,22 @@ Caller app descriptors should include:
 
 ```json
 "dependencies": {
-  "apps": ["ai-agent-creator"],
-  "schemas": [],
+  "apps": [],
+  "schemas": ["ai_agent_billing_usage", "ai_agent_error_log"],
   "workflows": [],
-  "plugins": [],
+  "plugins": {"local": ["AIAgent"], "global": ["auth", "phpcache", "sossdata"]},
   "php-extensions": ["curl"]
 }
 ```
 
 Use one stable `conversationKey` per real conversation. For example, use a task ID for a task assistant, an order ID for an order assistant, or a customer channel thread ID for support chat. That keeps agent memory scoped to the correct app workflow instead of mixing unrelated messages.
+
+Also declare `{"type":"php","plugin_location":"local","location":"/AIAgent/AIAgent.php"}`
+in the service descriptor's `dependency.plugins` array. `AIAgent::Run($input)`
+accepts the existing workflow payload; `AIAgent::ListAgents()` returns the masked
+catalog. Existing agent/session JSON and legacy creator routes stay compatible.
+See the [plugin API guide](../davvag-core/localhost/plugins/AIAgent/README.md) for
+configuration, session clearing, model discovery and stateless chat.
 
 ## Current Profile and Audit Stamping
 

@@ -255,7 +255,8 @@ WEBDOCK.component().register(function (exports) {
 
 ## Call Saved AI Agents From Any App
 
-Apps can use agents saved in `ai-agent-creator` through the common interaction service:
+App services use the tenant-local `AIAgent` plugin for saved agents. The optional
+`ai-agent-creator` UI also exposes the same behavior through its existing service:
 
 ```text
 POST /components/ai-agent-creator/creator-api/service/InteractWithAgent
@@ -311,12 +312,9 @@ Response payload is wrapped by the DAVVAG service response:
 Server-side app services can call the method directly:
 
 ```php
-require_once(TENANT_RESOURCE_LOCATION . "/apps/ai-agent-creator/services/creator-api/service.php");
+require_once(PLUGIN_PATH_LOCAL . "/AIAgent/AIAgent.php");
 
-$creator = new \ai_agent_creator\CreatorService();
-$agent = $creator->interactWithAgent(array(
-    "agentCode" => "support-agent",
-    "message" => $message,
+$agent = \AIAgent::Interact("support-agent", $message, array(
     "appCode" => "my-new-app",
     "appName" => "My New App",
     "profile" => array("profileId" => $profileId),
@@ -336,13 +334,20 @@ When an app depends on a saved agent, record the dependency:
 
 ```json
 "dependencies": {
-  "apps": ["ai-agent-creator"],
-  "schemas": [],
+  "apps": [],
+  "schemas": ["ai_agent_billing_usage", "ai_agent_error_log"],
   "workflows": [],
-  "plugins": [],
+  "plugins": {"local": ["AIAgent"], "global": ["auth", "phpcache", "sossdata"]},
   "php-extensions": ["curl"]
 }
 ```
+
+For service loading, add a `dependency.plugins` entry to the service's
+`component.json`: `{"type":"php","plugin_location":"local","location":"/AIAgent/AIAgent.php"}`.
+Use `AIAgent::Run($input)` for explicit workflow context and
+`AIAgent::ListAgents()` for the masked agent catalog. Saved agent and session
+files keep their existing paths; installing the creator UI is not required to run
+saved agents. See the [plugin API guide](../davvag-core/localhost/plugins/AIAgent/README.md).
 
 ## Test App Descriptor
 

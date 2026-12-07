@@ -42,6 +42,15 @@ apps/{app}/services/{service}/component.json
 
 5. Add dependencies to `app.json` whenever a service or component uses them. Do not rely on another app having loaded them by accident.
 
+For AI agent services, load `PLUGIN_PATH_LOCAL . "/AIAgent/AIAgent.php"` and call
+`\AIAgent::Interact($agentCode, $message, $options)` or
+`\AIAgent::Run($input)`. Declare `"AIAgent"` under
+`dependencies.plugins.local`, plus the runtime usage/error schemas. Service
+descriptors declare `/AIAgent/AIAgent.php` as a local PHP plugin in
+`dependency.plugins`. `ai-agent-creator` remains the optional editor UI; app
+services no longer load its service class. See the
+[plugin API guide](../davvag-core/localhost/plugins/AIAgent/README.md).
+
 6. Use existing system data objects instead of inventing parallel identity models. In this framework, app-facing people and agents should usually be attached to `profile`.
 
 ## App Manifest Dependencies
