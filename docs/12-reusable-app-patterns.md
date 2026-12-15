@@ -506,6 +506,64 @@ For apps that require service components on page load, include them in:
 }
 ```
 
+## Popup Dialog Identifiers
+
+The `app_popup` shells in `dock`, `davvag-cms`, and `davvag-cms-v7` encode punctuation when generating dialog DOM IDs. Keep the actual app/component identifiers unchanged when passing them to `downloadAPP`. In particular, `profileapp.v1` must not be interpolated directly into a `#id` selector: the dot is interpreted as a class selector, leaving the modal and its rendering target unselected even though component requests succeed. Popup instances return their own dialog ID and attach hidden-event cleanup before calling `modal('hide')`. Load errors render in that dialog's body.
+
+Run `node --test tests/app-popup.test.cjs` for dotted app names, visible modals, selection/close behavior, nested dialogs, and visible loader errors across all three shells. The profile selector uses the source app's shared styles; its descriptor must not reference the nonexistent local `x-form.css`.
+
+## Reusable Invoice Popup
+
+`profileapp.v1 / frmInvoice` accepts draft data through the standard `app_popup` contract. It reads the popup's `data` first, then the downloader's `exports.dataObject`, then route input. Existing `id` (customer) and `tid` (saved invoice) routes remain supported. Its component descriptor declares the input and output fields, and it loads the shared Profile V1 styles when opened outside that app's startup flow.
+
+In routed components, `vue.onReady(scope, renderDiv, routeParams)` receives a jQuery page container as its second argument. Its `data` property is a function, not popup input. Both invoice components consume second-argument data only when `status === "internalcall"` and `data` is an object. Otherwise use a nonempty downloader input object or `soss-routes.getInputData()`. This preserves customer loading for `/inv?id=...` and saved invoices for `/invoice?tid=...`.
+
+```javascript
+var popup = exports.getShellComponent("app_popup");
+popup.open("profileapp.v1", "frmInvoice", {
+    mode: "create",
+    profileId: customer.id,
+    profile: customer,
+    currencyCode: currency.code,
+    currency: currency,
+    invoiceDate: "2026-12-15",
+    invoiceDueDate: "2026-12-31",
+    InvoiceItems: [{
+        itemid: product.itemid,
+        name: product.name,
+        qty: 1,
+        price: 125.50,
+        uom: "service",
+        invType: "service",
+        catogory: "Task billing",
+        notes: "Work description"
+    }]
+}, function (result, instance) {
+    if (instance && instance.close) { instance.close(); }
+    if (result && result.status === "saved") {
+        // result.invoiceNo and result.invoice contain the saved invoice.
+    }
+}, "Create invoice", true, true);
+```
+
+The popup returns `exports.Complete({status:"saved", invoiceNo, invoice})` only after a successful save. Back/close actions in the form return `{status:"cancelled"}`. The caller closes the popup instance; successful popup saves do not navigate the caller's route. The modal shell's X button can dismiss the form without a completion callback. Opening a form never saves an invoice automatically.
+
+To view an existing invoice, pass `{mode:"view", tid: invoiceNo}`. Add `profileapp.v1` to the caller's `dependencies.apps`; the current group must already have access to that app. Supply a currency from Currency Configuration. `profile/CurrencyConfig` accepts optional `code`, and `InvoiceSave` validates and preserves the supplied currency rather than replacing it with the base currency. Invoice totals use the configured decimal places. Monetary fields used by invoices, invoice lines, ledger entries and service purchases use `DECIMAL(24,6)` through their schema definitions.
+
+Use `profileapp.v1 / frmInvoice-view-print` to open the saved invoice with print and cancellation actions. It reads popup input before route data and loads the shared Profile styles. After confirmed cancellation it emits `exports.Complete({status:"invoice-cancelled", invoiceNo, invoice})`; Back emits `{status:"cancelled"}`. The caller closes the instance and refreshes the source document. A dismissed popup or failed cancellation is not proof of invoice cancellation.
+
+Shared `profile-style/profile-common.css` preserves float helpers and uses an automatic left margin for `.row > .pull-right` grid columns, so currency/date and total panels align to the right throughout Profile forms. Invoice preview and saved print views show each item's nonempty `notes` below its line, preserving whitespace and wrapping long text. Both invoice print windows load the shared stylesheet and include the Profile wrapper; print rules preserve the two-column address layout.
+
+For Task Billing Estimates, map the project customer in **Billing Settings** using `profileapp.v1 / frmprofile-list-popup`. The estimate app inherits this customer and does not offer a separate customer selector. Obtain the invoice payload from `task-billing-estimates/estimateapi/InvoiceDraft`, including `billingEstimateId` and `billingEstimateRevision`. This endpoint uses the current project mapping and ignores browser-supplied customer overrides. Do not invent those references or send browser-calculated estimate totals. The invoice service reloads the saved draft, checks project access and revision, rechecks its mapped customer, fixes currency/work amounts, validates selected tax, and conditionally claims it before invoice creation. If the mapped customer changes while a popup is open, reopen it from the estimate before saving. Estimate-backed work lines are read-only in the form. An already claimed or invoiced estimate cannot be billed again. A known failed header insert releases the claim; interrupted saves remain locked and reload reconciles a persisted invoice rather than silently retrying it.
+
+Estimate invoice lines show the actual time and configured task-type rate: `uom: "Hourly"` uses `qty = logged minutes / 60` (decimal hours), while `uom: "Minutes"` uses the logged minute count. `price` is the saved task-type price per that unit, and each line's total is `qty × price`, rounded to the currency precision. For example, 1,433 minutes at 1,000/hour produces Qty `23.883333…`, UOM `Hourly`, Price `1000`, and Total `23883.33`. Preserve full decimal-hour precision and the service's exact-minute rounded subtotal when initializing the form; do not price rounded display hours.
+
+The estimate caller consumes the invoice's saved completion event and posts `{estimateId, invoiceNo}` to `estimateapi/CompleteInvoice`. That endpoint verifies the stored invoice association/customer/currency/details and returns the estimate with its invoice ID. The server save hook also finalizes the association independently of the browser. Project/date/type reservations cover distinct estimates: All task types conflicts with every overlapping type; a single type conflicts with itself and All. Inclusive date overlaps are blocked during invoice creation and after save. All reservation checks and mutations use the service-only per-project mutex plus the estimate table in one `SOSSData::Transaction`. A persisted cancelled invoice releases only its scope and marks the estimate `cancelled`, retaining its invoice ID and snapshot. Replacement billing uses a new estimate. Never unlock work on a browser cancellation event alone or when an invoice is missing; reads reconcile confirmed cancellation if the server hook was interrupted.
+
+Each task type retains its own invoice work line, including task types sharing a product with different units/rates. Canonical lines are persisted in `orderheader.detailsString`; the invoice editor, saved popup, and view/print component use them for estimate invoices. Legacy `orderdetails` is keyed by `invoiceNo` plus `itemid`, so `EstimateCalculator::productSummaries` supplies a compatible per-product projection for older consumers without changing that key. A single charge retains its actual Qty/UOM/Price. Compatible repeated charges may sum quantities; mixed-rate/unit or rounding-sensitive projections are labeled `Mixed` and carry the product amount. These projections must not replace the canonical work lines in invoice displays. Invoice and service-purchase quantities use `DECIMAL(30,15)`. Time-based rows are service rows and do not decrement physical inventory. Previously issued invoice documents are not recalculated.
+
+The legacy `profilestatus` summary has one base-currency row per customer. Foreign-currency invoices remain in their selected currency in `orderheader` and `ledger`; this save path excludes their amounts from the base-only summary instead of mixing currencies or guessing an exchange-rate conversion. Cancellation reversals retain the invoice's currency and follow the existing unpaid-invoice rules.
+
 ## Frontend Service Result Pattern
 
 Many DAVVAG component service calls return:
