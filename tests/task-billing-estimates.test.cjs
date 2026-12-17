@@ -36,6 +36,55 @@ function bootEstimates() {
     app.respond('List',[]); return app;
 }
 
+function reportDownloadApp() {
+    const downloads=[], urls=[], revoked=[];
+    const body={appendChild:link=>{link.parentNode=body;},removeChild:link=>{link.parentNode=null;}};
+    const app=harness('apps/task-billing-estimates/components/estimates/script.js',{}, {
+        document:{body,createElement:()=>({click(){downloads.push({filename:this.download,url:this.href});}})},
+        window:{location:{hash:''},atob:value=>Buffer.from(value,'base64').toString('binary')},
+        URL:{createObjectURL:blob=>{urls.push(blob);return 'blob:test-report';},revokeObjectURL:url=>revoked.push(url)},
+        Blob, setTimeout:callback=>callback()
+    });
+    app.component.vue.onReady();app.respond('Options',{projects:[],taskTypes:[]});
+    app.state.current=estimate();
+    return {...app,downloads,urls,revoked};
+}
+
+test('work report downloads the opened saved revision and locks duplicate requests',async()=>{
+    const app=reportDownloadApp();
+    app.state.filters={projectId:'999',startDate:'2020-01-01'};
+    app.methods.downloadWorkReport();app.methods.downloadWorkReport();
+    assert.equal(app.calls.filter(call=>call.name==='WorkReport').length,1);
+    const request=app.take('WorkReport');assert.equal(request.data.estimateId,12);assert.equal(request.data.revision,1);
+    assert.equal(request.data.projectId,undefined);assert.equal(app.state.busy,true);
+    const pdf='%PDF-1.4\nOffline download test';
+    request.success({success:true,result:{filename:'work-report-estimate-12.pdf',mime:'application/pdf',content:Buffer.from(pdf).toString('base64')}});
+    assert.equal(app.downloads[0].filename,'work-report-estimate-12.pdf');assert.equal(await app.urls[0].text(),pdf);
+    assert.equal(app.urls[0].type,'application/pdf');assert.equal(app.revoked[0],'blob:test-report');assert.equal(app.state.busy,false);
+    assert.equal(app.state.current.estimateId,12);assert.equal(app.state.info[0],'Work-detail PDF downloaded.');
+});
+
+test('failed report leaves the estimate open and permits retry',()=>{
+    const app=reportDownloadApp();const current=app.state.current;
+    app.methods.downloadWorkReport();app.take('WorkReport').error({responseJSON:{result:'The estimate changed. Reload it.'}});
+    assert.equal(app.state.current,current);assert.match(app.state.errors[0],/Reload/);assert.equal(app.state.busy,false);
+    assert.equal(app.downloads.length,0);app.methods.downloadWorkReport();assert.equal(app.state.busy,true);
+});
+
+test('invalid report payload cannot be downloaded as a PDF',()=>{
+    const app=reportDownloadApp();app.methods.downloadWorkReport();
+    app.respond('WorkReport',{mime:'application/pdf',content:Buffer.from('<html>Error</html>').toString('base64')});
+    assert.equal(app.downloads.length,0);assert.equal(app.urls.length,0);assert.match(app.state.errors[0],/PDF/);
+    app.methods.downloadWorkReport();app.respond('WorkReport',{mime:'text/html',content:'bad'});
+    assert.equal(app.downloads.length,0);assert.match(app.state.errors[0],/PDF/);assert.equal(app.state.busy,false);
+});
+
+test('report is available for linked and cancelled estimates without reopening invoice creation',()=>{
+    const app=reportDownloadApp();app.state.current.status='cancelled';app.state.current.invoiceNo=42;
+    app.methods.downloadWorkReport();assert.equal(app.take('WorkReport').data.estimateId,12);
+    assert.equal(app.popups.length,0);assert.equal(app.calls.some(call=>call.name==='InvoiceDraft'),false);
+});
+
 test('report filters are carried into generation and a draft is saved',()=>{
     const app=bootEstimates(); assert.equal(app.state.filters.taskType,'Quality Assurance');
     app.methods.generate(); app.methods.generate();
