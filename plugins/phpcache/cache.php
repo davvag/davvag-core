@@ -3,6 +3,45 @@
 //require_once (dirname(__FILE__) . "/../../configloader.php");
 
 class CacheData{
+    /** Tenant-wide cache for server-owned data shared across authenticated callers. */
+    public static function getSharedObject($key, $scope, $ttl = 3600){
+        $path = self::sharedObjectPath($key, $scope);
+        clearstatcache(true, $path);
+        if (!is_file($path)) return null;
+        if (time() - filemtime($path) >= max(1, (int)$ttl)) {
+            @unlink($path);
+            return null;
+        }
+        $json = @file_get_contents($path);
+        return $json === false ? null : json_decode($json, true);
+    }
+
+    public static function setSharedObject($key, $scope, $value){
+        $path = self::sharedObjectPath($key, $scope);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) return false;
+        $json = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($json === false) return false;
+        $tmp = @tempnam($dir, ".cache-");
+        if ($tmp === false) return false;
+        $saved = @file_put_contents($tmp, $json, LOCK_EX) === strlen($json) && @rename($tmp, $path);
+        if (!$saved) @unlink($tmp);
+        return $saved;
+    }
+
+    public static function deleteSharedObject($key, $scope){
+        $path = self::sharedObjectPath($key, $scope);
+        clearstatcache(true, $path);
+        return !is_file($path) || @unlink($path);
+    }
+
+    private static function sharedObjectPath($key, $scope){
+        // Include the resource root so separate tenants cannot share cached histories.
+        $tenant = DATASTORE_DOMAIN . "|" . (defined("TENANT_RESOURCE_LOCATION") ? TENANT_RESOURCE_LOCATION : "");
+        return rtrim(MEDIA_FOLDER, "\\/") . "/cache/" . hash("sha256", $tenant)
+            . "/shared/" . hash("sha256", $scope) . "/" . hash("sha256", $key) . ".chr";
+    }
+
     public static function getObjects($lastVersionId,$className){
         
         $tenantId = DATASTORE_DOMAIN;
