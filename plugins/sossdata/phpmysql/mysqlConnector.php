@@ -1230,7 +1230,10 @@ class mysqlConnector
     {
         switch ($field->dataType) {
             case "java.lang.String":
-                return iconv(mb_detect_encoding($value, mb_detect_order(), true), "UTF-8", $value);;
+                if ($value === null) {
+                    return null;
+                }
+                return iconv(mb_detect_encoding($value, mb_detect_order(), true), "UTF-8", $value);
                 break;
             case "int":
                 return (int)$value;

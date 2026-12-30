@@ -18,6 +18,27 @@ if (PHP_VERSION_ID < 80100) {
 }
 $connector = $reflection->newInstanceWithoutConstructor();
 
+$getValueToObject = $reflection->getMethod("getValueToObject");
+if (PHP_VERSION_ID < 80100) {
+    $getValueToObject->setAccessible(true);
+}
+$stringField = (object)array("dataType" => "java.lang.String");
+$previousErrorReporting = error_reporting(E_ALL);
+set_error_handler(function ($severity, $message, $file, $line) {
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+try {
+    foreach (array(null, "", "0", "Shop profile", "Caf\xC3\xA9 \xF0\x9F\x9B\x8D") as $value) {
+        checkSqlType(
+            $getValueToObject->invoke($connector, $stringField, $value) === $value,
+            "nullable string mapping preserves null, empty, ASCII and UTF-8 values without warnings"
+        );
+    }
+} finally {
+    restore_error_handler();
+    error_reporting($previousErrorReporting);
+}
+
 foreach (array("float", "double", "short", "long", "java.util.Date", "boolean") as $dataType) {
     $sqlType = $convertSqlType->invoke(
         $connector,
