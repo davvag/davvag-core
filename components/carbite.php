@@ -1,5 +1,10 @@
 <?php
 class CReq {
+    public $method;
+    public $template;
+    public $p;
+    public $qP;
+    public $hP;
  
 	public function Params(){return $this->p;}
 	public function Query(){return $this->qP;}
@@ -36,6 +41,9 @@ class CReq {
 }
 
 class CRes {
+    public $o;
+    public $ct;
+    public $e;
 	public function Get(){if (isset($this->o)) return $this->o;}
 	public function Set($o){$this->o = $o;}
 	public function SetContentType($c){$this->ct = $c;}
